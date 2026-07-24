@@ -36,3 +36,11 @@ wandb/
 .DS_Store
 .idea/
 .vscode/
+
+# HF cache dirs accidentally created in-repo by an empty HF_HOME (see ctd/runtime.py)
+hub/
+datasets/
+xet/
+
+# Claude Code local session state
+.claude/

@@ -18,9 +18,27 @@ dependencies = [
     "wandb>=0.28.1",
 ]
 
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "wandb-workspaces>=0.4.4",
+]
+
 # vllm is intentionally NOT a dependency here: its pinned transitive requirements
 # conflict with the torch/transformers versions above (uv resolves to vllm==0.1.3
 # and then fails to build from source). Install it in its own isolated venv for the
 # teacher log-prob scoring pass, e.g.:
 #   uv venv .venv-teacher && uv pip install --python .venv-teacher vllm
 # See README.md "Teacher scoring" section.
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["ctd"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: needs network/HF cache for real tokenizers"]
+addopts = "-m 'not integration'"

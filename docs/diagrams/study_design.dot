@@ -1,0 +1,34 @@
+// Full-study design: models, arms, and controls (proposal v2, sections 1-2).
+digraph study {
+  rankdir=LR;
+  fontname="Helvetica";
+  node [fontname="Helvetica", fontsize=11, shape=box, style="rounded,filled", color="#555555"];
+  edge [fontname="Helvetica", fontsize=9];
+
+  teacher [label="Qwen3-4B-Base\nteacher\nQwen BPE 151,669\n(head 151,936)", fillcolor="#e8eefc"];
+  smol_teacher [label="SmolLM2-1.7B\nsame-family control teacher\nSmolLM BPE 49,152", fillcolor="#e8eefc"];
+
+  student [label="SmolLM2-360M\nprimary student\nSmolLM BPE 49,152", fillcolor="#eef7ee"];
+  pilot [label="SmolLM2-135M\npilot student", fillcolor="#eef7ee"];
+  qcontrol [label="Qwen3-0.6B-Base\ncontrol student\nQwen BPE (same as teacher)", fillcolor="#eef7ee"];
+
+  subgraph cluster_arms {
+    label="cross-tokenizer arms (different vocab, different merges)";
+    style=rounded; color="#aa8888";
+    a1 [label="A1 SeqKD\nteacher continuations, CE", fillcolor="#fdf3ec"];
+    a2 [label="A2 ULD\nsorted-prob transport", fillcolor="#fdf3ec"];
+    a3 [label="A3 shared-string\ntop-k + OTHER KL", fillcolor="#fdf3ec"];
+    a4 [label="A4 ALM (faithful)\nbinarized chunk divergence\n+ outcome debiasing", fillcolor="#fdf3ec"];
+  }
+
+  teacher -> a1; teacher -> a2; teacher -> a3; teacher -> a4;
+  a1 -> student; a2 -> student; a3 -> student; a4 -> student;
+
+  teacher -> qcontrol [label="A5q truncated forward KD\n(same tokenizer)", color="#4a7a4a", fontcolor="#4a7a4a"];
+  smol_teacher -> student [label="A5s truncated forward KD\n(same tokenizer)", color="#4a7a4a", fontcolor="#4a7a4a"];
+
+  a0 [label="A0: CE on raw text\n(no teacher) - every student's baseline", shape=box, style="rounded,filled", fillcolor="#f5f5f5"];
+  a0 -> student [style=dashed]; a0 -> qcontrol [style=dashed]; a0 -> pilot [style=dashed];
+
+  note [label="Controls are descriptive normalizations,\nNOT upper bounds (proposal 1.1):\nreport absolute BPB gain + gap-normalized gain\n+ both same-tokenizer reference gains", shape=note, fillcolor="#fdf8e8"];
+}

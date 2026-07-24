@@ -1,0 +1,50 @@
+{
+  "smollm2-135m": {
+    "alias": "smollm2-135m",
+    "hf_id": "HuggingFaceTB/SmolLM2-135M",
+    "n_docs": 432,
+    "n_bytes": 2004844,
+    "n_tokens": 447776,
+    "tokens_per_byte": 0.2233470534365766,
+    "bpb": 0.8417615024081778,
+    "max_length": 2048,
+    "stride": 1024,
+    "wall_seconds": 15.3
+  },
+  "smollm2-360m": {
+    "alias": "smollm2-360m",
+    "hf_id": "HuggingFaceTB/SmolLM2-360M",
+    "n_docs": 432,
+    "n_bytes": 2004844,
+    "n_tokens": 447776,
+    "tokens_per_byte": 0.2233470534365766,
+    "bpb": 0.770370131397222,
+    "max_length": 2048,
+    "stride": 1024,
+    "wall_seconds": 16.5
+  },
+  "qwen3-0.6b-base": {
+    "alias": "qwen3-0.6b-base",
+    "hf_id": "Qwen/Qwen3-0.6B-Base",
+    "n_docs": 432,
+    "n_bytes": 2004844,
+    "n_tokens": 439103,
+    "tokens_per_byte": 0.219021031062766,
+    "bpb": 0.7989393485700829,
+    "max_length": 2048,
+    "stride": 1024,
+    "wall_seconds": 21.9
+  },
+  "qwen3-4b-base": {
+    "alias": "qwen3-4b-base",
+    "hf_id": "Qwen/Qwen3-4B-Base",
+    "n_docs": 432,
+    "n_bytes": 2004844,
+    "n_tokens": 439103,
+    "tokens_per_byte": 0.219021031062766,
+    "bpb": 0.6738971380405187,
+    "max_length": 2048,
+    "stride": 1024,
+    "wall_seconds": 58.9
+  }
+}

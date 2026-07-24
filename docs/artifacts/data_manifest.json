@@ -1,0 +1,16 @@
+{
+  "source": "HuggingFaceFW/fineweb-edu",
+  "config": "sample-10BT",
+  "selection": "first documents with 1000 <= utf8_len <= 50000",
+  "split_seed": 0,
+  "train": {
+    "n_docs": 4087,
+    "n_bytes": 20003154,
+    "sha256": "54c556a9ea8c31af0e930cd8b10a9dcf176ce6e39212607259cafa9c1d1fc736"
+  },
+  "heldout": {
+    "n_docs": 432,
+    "n_bytes": 2004844,
+    "sha256": "93f4ccddb6822e700d3bb2bea2baf89a6a4042162c34bf6d5ae0c05f48ecaa93"
+  }
+}

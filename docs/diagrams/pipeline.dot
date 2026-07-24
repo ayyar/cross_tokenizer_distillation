@@ -1,0 +1,58 @@
+// Vertical-slice pipeline: what actually runs end to end today.
+// Render: scripts/render_diagrams.sh  (see docs/01_pipeline.md for the narrative)
+digraph pipeline {
+  rankdir=LR;
+  fontname="Helvetica";
+  node [fontname="Helvetica", fontsize=11, shape=box, style="rounded,filled", fillcolor="#f5f5f5", color="#555555"];
+  edge [fontname="Helvetica", fontsize=9, color="#555555"];
+
+  subgraph cluster_data {
+    label="data (frozen, byte-budgeted)"; style=rounded; color="#8888aa";
+    fineweb [label="FineWeb-Edu\nsample-10BT (stream)", shape=cylinder, fillcolor="#e8eefc"];
+    prepare [label="scripts/prepare_data.py\nfilter 1-50KB docs\ndocument-level split, seed=0"];
+    train_jsonl [label="data/train.jsonl.gz\n4,087 docs / 20.0 MB", shape=note, fillcolor="#eef7ee"];
+    heldout_jsonl [label="data/heldout.jsonl.gz\n432 docs / 2.0 MB", shape=note, fillcolor="#eef7ee"];
+    manifest [label="manifest.json\ncounts + sha256", shape=note, fillcolor="#eef7ee"];
+    fineweb -> prepare;
+    prepare -> train_jsonl; prepare -> heldout_jsonl; prepare -> manifest;
+  }
+
+  subgraph cluster_lib {
+    label="ctd/ core library (pytest-guarded)"; style=rounded; color="#aa8888";
+    lib [label="ctd.bpb  strided BPB scoring\nctd.tokenspans  exact byte spans\nctd.data  splits / packing\nctd.stats  paired bootstrap", fillcolor="#fdf3ec"];
+    tests [label="tests/ 48 tests\nanalytic + real-tokenizer\nintegration cases", shape=component, fillcolor="#fdf3ec"];
+    tests -> lib [label="verify", style=dashed];
+  }
+
+  subgraph cluster_train {
+    label="A0 baseline training"; style=rounded; color="#88aa88";
+    a0 [label="scripts/train_a0.py\nSmolLM2-135M, CE only\npack 1024-seq, AdamW, cosine"];
+    ckpt [label="checkpoints/a0-seed0", shape=folder, fillcolor="#eef7ee"];
+  }
+
+  subgraph cluster_eval {
+    label="pretrained + trained BPB evals"; style=rounded; color="#88aa88";
+    evalscript [label="scripts/eval_bpb.py\nSmolLM2-135M / 360M\nQwen3-0.6B-Base / 4B-Base"];
+    results [label="outputs/bpb_baselines.json\n+ per-document scores", shape=note, fillcolor="#eef7ee"];
+  }
+
+  subgraph cluster_wandb {
+    label="Weights & Biases"; style=rounded; color="#e0b040";
+    wb_data [label="dataset artifact\nfineweb-edu-slice", fillcolor="#fdf8e8"];
+    wb_runs [label="eval + train runs\nheldout/bpb, loss curves", fillcolor="#fdf8e8"];
+    wb_report [label="draft report", fillcolor="#fdf8e8"];
+    wb_runs -> wb_report [style=dashed];
+    wb_data -> wb_report [style=dashed];
+  }
+
+  train_jsonl -> a0;
+  heldout_jsonl -> a0 [label="periodic BPB"];
+  heldout_jsonl -> evalscript;
+  lib -> a0 [style=dashed]; lib -> evalscript [style=dashed];
+  a0 -> ckpt; a0 -> wb_runs;
+  evalscript -> results; evalscript -> wb_runs;
+  manifest -> wb_data; train_jsonl -> wb_data; heldout_jsonl -> wb_data;
+
+  future [label="NOT IN SLICE (full study):\nteacher cache scoring pass -> arm caches\narms A1-A5, controls, 3 seeds, ablations", shape=box, style="dashed,rounded", color="#999999", fontcolor="#777777"];
+  results -> future [style=invis];
+}

@@ -1,0 +1,33 @@
+// Arm-specific teacher caches (proposal v2, section 3.1).
+// One generic top-k cache is mathematically insufficient; each arm caches
+// exactly the sufficient statistics its loss needs.
+digraph caches {
+  rankdir=LR;
+  fontname="Helvetica";
+  node [fontname="Helvetica", fontsize=10, shape=box, style="rounded,filled", color="#555555"];
+  edge [fontname="Helvetica", fontsize=9, color="#555555"];
+
+  scoring [label="teacher scoring pass\nbatched forward, on-GPU top-k/stats\nwrites memmapped shards\n(NOT vLLM prompt_logprobs objects)", fillcolor="#e8eefc"];
+
+  subgraph cluster_caches {
+    label="per-arm caches (sized by TEACHER token count)"; style=rounded; color="#8888aa";
+    c1 [label="A1: generated continuations\n+ generation metadata", fillcolor="#fdf3ec"];
+    c2 [label="A2: sorted top-256 probs\n+ quantized tail profile", fillcolor="#fdf3ec"];
+    c3 [label="A3: top-k ids/logprobs mapped\nby exact byte string + OTHER mass\n+ byte offsets", fillcolor="#fdf3ec"];
+    c4 [label="A4: observed-token logprob\n+ byte offsets\n+ endpoint boundary-start mass", fillcolor="#fdf3ec"];
+    c5 [label="A5: top-k ids/logprobs + OTHER\n(same tokenizer, no mapping)", fillcolor="#fdf3ec"];
+    cv [label="validation subset: FULL logits\n~50k tokens, transient\nmeasures every cache's error", fillcolor="#fdf8e8"];
+  }
+
+  scoring -> c1; scoring -> c2; scoring -> c3; scoring -> c4; scoring -> c5; scoring -> cv;
+
+  l1 [label="A1 SeqKD (CE)", fillcolor="#eef7ee"];
+  l2 [label="A2 ULD\nWasserstein-1, sorted", fillcolor="#eef7ee"];
+  l3 [label="A3 KL on\n{mapped top-k} + {OTHER}", fillcolor="#eef7ee"];
+  l4 [label="A4 ALM binary KL over\n{p(chunk), 1-p(chunk)}\n+ debiasing", fillcolor="#eef7ee"];
+  l5 [label="A5 truncated forward KL", fillcolor="#eef7ee"];
+  gate [label="scale-up gate:\ncache error within tolerance\nelse bigger cache / online teacher", shape=diamond, fillcolor="#fdf8e8"];
+
+  c1 -> l1; c2 -> l2; c3 -> l3; c4 -> l4; c5 -> l5;
+  cv -> gate; gate -> l2 [style=dashed]; gate -> l3 [style=dashed]; gate -> l5 [style=dashed];
+}

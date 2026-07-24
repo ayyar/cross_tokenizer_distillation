@@ -41,8 +41,23 @@ uv venv .venv-teacher
 uv pip install --python .venv-teacher vllm
 ```
 
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `ctd/` | Core library: BPB scoring, byte spans, data handling, paired stats — all pytest-guarded |
+| `tests/` | 48 tests: analytic expectations + real-tokenizer integration (`-m integration`) |
+| `scripts/` | `prepare_data` → `eval_bpb` → `train_a0` → `make_wandb_report`, plus diagram rendering |
+| `docs/` | Explainers with graphviz diagrams; start at [docs/00_vertical_slice.md](docs/00_vertical_slice.md) |
+| `docs/artifacts/` | Committed copies of small result artifacts (data manifest, BPB baselines) |
+
+For ad-hoc python outside these scripts, use `uv run --env-file .env ...` so
+HF/W&B credentials are loaded (the scripts call `load_dotenv()` themselves).
+
 ## Status
 
-Infra scaffolding only (git, `.env`, dependencies, W&B/HF verification). No
-training/distillation code has been implemented yet — see the proposal's
-"Implementation Plan" (section 7) for the intended build order.
+Vertical slice complete: frozen FineWeb-Edu split (W&B artifact), tested BPB
+eval over all four study checkpoints, A0 CE baseline training with W&B
+logging, and a draft W&B report. No distillation arm implemented yet — next
+is the proposal §5 pilot (per-arm throughput + cache-error gates). See
+[docs/00_vertical_slice.md](docs/00_vertical_slice.md) for results.
