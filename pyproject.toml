@@ -1,0 +1,26 @@
+[project]
+name = "cross-tokenizer-distillation"
+version = "0.1.0"
+description = "Small-scale ablation study of cross-tokenizer logit distillation methods (ULD, aligned-span KL, ALM) against vanilla KD, per cross_tokenizer_distillation_proposal.md"
+requires-python = ">=3.12"
+dependencies = [
+    "accelerate>=1.14.0",
+    "bitsandbytes>=0.49.2",
+    "datasets>=5.0.0",
+    "huggingface-hub>=1.24.0",
+    "lm-eval>=0.4.12",
+    "numpy>=2.5.1",
+    "peft>=0.19.1",
+    "python-dotenv>=1.2.2",
+    "sentencepiece>=0.2.2",
+    "torch>=2.13.0",
+    "transformers>=5.14.1",
+    "wandb>=0.28.1",
+]
+
+# vllm is intentionally NOT a dependency here: its pinned transitive requirements
+# conflict with the torch/transformers versions above (uv resolves to vllm==0.1.3
+# and then fails to build from source). Install it in its own isolated venv for the
+# teacher log-prob scoring pass, e.g.:
+#   uv venv .venv-teacher && uv pip install --python .venv-teacher vllm
+# See README.md "Teacher scoring" section.
