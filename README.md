@@ -56,8 +56,12 @@ HF/W&B credentials are loaded (the scripts call `load_dotenv()` themselves).
 
 ## Status
 
-Vertical slice complete: frozen FineWeb-Edu split (W&B artifact), tested BPB
-eval over all four study checkpoints, A0 CE baseline training with W&B
-logging, and a draft W&B report. No distillation arm implemented yet — next
-is the proposal §5 pilot (per-arm throughput + cache-error gates). See
-[docs/00_vertical_slice.md](docs/00_vertical_slice.md) for results.
+Vertical slice + §5 pilot complete. The pilot ran the teacher scoring pass
+(4.34M tokens, 8.5 min, 0.86 GB memmapped cache), the cache-error gates
+(headline: cache-only re-temperaturing measured unusable, TV≈0.64), and
+three arms (CE control, shared-string top-k+OTHER KL, online ULD). **Gate
+outcome: KD arms do not yet beat CE** (0.8405 vs 0.8476/0.8500 BPB) and
+online ULD is throughput-infeasible — scale-up is correctly blocked pending
+a β/k sweep and cached ULD. See [docs/04_pilot.md](docs/04_pilot.md) for
+gates and results, [docs/00_vertical_slice.md](docs/00_vertical_slice.md)
+for the slice.

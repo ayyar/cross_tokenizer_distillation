@@ -1,0 +1,41 @@
+// Pilot phase (proposal section 5): what runs, which teacher path each arm uses.
+digraph pilot {
+  rankdir=LR;
+  fontname="Helvetica";
+  node [fontname="Helvetica", fontsize=10, shape=box, style="rounded,filled", color="#555555"];
+  edge [fontname="Helvetica", fontsize=9, color="#555555"];
+
+  train [label="frozen train slice\n4,087 docs / 20 MB", shape=note, fillcolor="#eef7ee"];
+  aligncache [label="alignment cache\nper-doc common byte boundaries\n(ctd.align, exact byte spans)", fillcolor="#f5f5f5"];
+
+  subgraph cluster_teacher {
+    label="teacher paths"; style=rounded; color="#8888aa";
+    scoring [label="scoring pass (once)\nQwen3-4B-Base -> memmap cache\ntop-32 ids/probs, obs logprob,\nbyte offsets", fillcolor="#e8eefc"];
+    online [label="online teacher forward\n(during ULD training only)\nfull 151,936-way distribution", fillcolor="#e8eefc"];
+  }
+
+  gate [label="cache-error gate\nfull-logit streaming comparison:\ncoverage, mapped mass,\nre-temp TV, ULD-cache W1,\ncache round-trip", shape=diamond, fillcolor="#fdf8e8"];
+  scoring -> gate;
+
+  subgraph cluster_arms {
+    label="pilot arms (shared first-chunk loader, same seed/order)"; style=rounded; color="#88aa88";
+    ce [label="ce: CE only\n(pilot control)", fillcolor="#f5f5f5"];
+    sskl [label="sskl: CE + beta*KL\ntop-k mapped + OTHER\nat common boundaries", fillcolor="#fdf3ec"];
+    uld [label="uld: CE + beta*W1\nsorted dists, boundary-\nsubsampled", fillcolor="#fdf3ec"];
+  }
+
+  train -> aligncache;
+  train -> scoring;
+  aligncache -> ce; aligncache -> sskl; aligncache -> uld;
+  scoring -> sskl [label="memmap reads"];
+  online -> uld;
+
+  calib [label="beta auto-calibration\nsteps 0-9: measure CE/KD scales\nfreeze beta = mean(CE)/mean(KD)", fillcolor="#fdf8e8"];
+  calib -> sskl [style=dashed]; calib -> uld [style=dashed];
+
+  bpb [label="full held-out BPB\n(same methodology as baselines)\n+ W&B pilot runs", fillcolor="#eef7ee"];
+  ce -> bpb; sskl -> bpb; uld -> bpb;
+
+  future [label="NOT IN PILOT:\nfaithful ALM + tokenkit cross-check,\nSeqKD, Qwen/SmolLM controls, seeds,\ntemperature + top-k ablations", style="dashed,rounded", color="#999999", fontcolor="#777777"];
+  bpb -> future [style=invis];
+}

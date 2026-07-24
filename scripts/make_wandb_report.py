@@ -49,6 +49,35 @@ def a0_summary_md() -> str:
     return "\n".join(out)
 
 
+def pilot_summary_md() -> str:
+    paths = sorted(Path("outputs").glob("pilot_*_seed*.json"))
+    if not paths:
+        return "_Pilot runs not yet completed._"
+    rows = [
+        "| arm | final held-out BPB ↓ | β (calibrated) | tokens/s | boundaries |",
+        "|---|---|---|---|---|",
+    ]
+    for p in paths:
+        r = json.loads(p.read_text())
+        rows.append(
+            f"| {r['arm']} | {r['heldout_bpb_final']:.4f} | "
+            f"{r['beta']:.3f} | {r['tokens_per_sec']:.0f} | {r['n_boundaries']:,} |"
+        )
+    gate = Path("docs/artifacts/cache_error_report.json")
+    if gate.exists():
+        g = json.loads(gate.read_text())
+        rows += [
+            "",
+            f"Cache gates (n={g['n_positions']:,} positions): "
+            f"top-32 coverage mean {g['topk_coverage']['k32']['mean']:.4f} "
+            f"(p10 {g['topk_coverage']['k32']['p10']:.4f}); "
+            f"byte-mappable mass {g['shared_support_mass']['full_vocab_mappable']['mean']:.4f}; "
+            f"re-temp τ=2 TV {g['retemp_tau2_tv']['mean']:.4f}; "
+            f"cache round-trip max prob diff {g['cache_roundtrip_max_abs_prob_diff']['max']:.2e}.",
+        ]
+    return "\n".join(rows)
+
+
 def main() -> None:
     load_dotenv()
     from ctd.runtime import sanitize_env
@@ -139,6 +168,26 @@ cache-approximation-error gates, then the arm grid.
                 ),
                 wr.LinePlot(title="Throughput (tokens/s)", x="tokens_seen", y=["train/tokens_per_sec"]),
                 wr.LinePlot(title="Grad norm", x="tokens_seen", y=["train/grad_norm"]),
+            ],
+        ),
+        wr.H1(text="Pilot arms (CE control vs shared-string KL vs ULD)"),
+        wr.MarkdownBlock(text=pilot_summary_md()),
+        wr.PanelGrid(
+            runsets=[
+                wr.Runset(
+                    entity=entity,
+                    project=project,
+                    name="Pilot arms",
+                    filters="JobType == 'pilot'",
+                )
+            ],
+            panels=[
+                wr.LinePlot(title="CE component", x="tokens_seen", y=["train/ce"]),
+                wr.LinePlot(title="KD component (per-method units!)", x="tokens_seen", y=["train/kd"]),
+                wr.LinePlot(
+                    title="Held-out BPB (subsample)", x="tokens_seen", y=["eval/bpb_subsample"]
+                ),
+                wr.LinePlot(title="Throughput (tokens/s)", x="tokens_seen", y=["train/tokens_per_sec"]),
             ],
         ),
         wr.H1(text="Interpretation & next steps"),
