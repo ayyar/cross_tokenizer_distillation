@@ -23,6 +23,13 @@ COMPANION_URL = (
     "Cross-Tokenizer-Distillation-%E2%80%94-Ablations-&-Scale-up-(draft)"
     "--VmlldzoxNzU3OTYxOA=="
 )
+# Existing published draft; re-running this script updates it IN PLACE
+# (same URL). Clear this constant to force-mint a fresh report.
+RECO_URL = (
+    "https://wandb.ai/ayyar/cross-tokenizer-distillation/reports/"
+    "Distilling-Kimi-K3-%E2%86%92-GLM-5.2:-what-a-cheap-ablation-says-about-"
+    "method-choice-(draft)--VmlldzoxNzU4MzM2Mw=="
+)
 
 PLAIN_NAMES = {
     "alm_huber": "chunk-likelihood matching (ALM), Huber variant",
@@ -43,9 +50,9 @@ def main_evidence_table() -> str:
     grid = load("abl-*.json")
     ce = next(r for r in grid if r["arm"] == "ce")["heldout_bpb_final"]
     rows = [
-        "| method (at matched moderate loss weight) | held-out bits/byte ↓ | vs plain CE |",
+        "| method (at matched moderate loss weight) | held-out bits/byte ↓ | vs plain SFT |",
         "|---|---|---|",
-        f"| **plain CE (control)** | **{ce:.5f}** | — |",
+        f"| **plain SFT (control)** | **{ce:.5f}** | — |",
     ]
     picks = [
         r
@@ -67,7 +74,7 @@ def scaleup_stats() -> str:
     for r in load("scale-*.json"):
         by_arm.setdefault(r["arm"], []).append(r["heldout_bpb_final"])
     parts = []
-    names = {"ce": "plain CE", **{k: v for k, v in PLAIN_NAMES.items()}}
+    names = {"ce": "plain SFT", **{k: v for k, v in PLAIN_NAMES.items()}}
     for arm, vals in sorted(by_arm.items(), key=lambda kv: statistics.mean(kv[1])):
         parts.append(
             f"{names.get(arm, arm)} **{statistics.mean(vals):.5f} ± "
@@ -123,9 +130,10 @@ This page is the decision summary; the full technical log is in the
 
 # Recommendation
 
-**1. Make teacher-generated data the backbone, trained with plain
-cross-entropy ("sequence-level distillation").** In every configuration we
-tested, plain cross-entropy on the right data was the strongest recipe; every
+**1. Make teacher-generated data the backbone, trained with standard SFT
+("sequence-level distillation" — under the hood this is just the ordinary
+cross-entropy loss on the text).** In every configuration we tested, plain
+SFT on the right data was the strongest recipe; every
 distribution-matching loss we layered on top made the student slightly worse,
 never better. The cheapest, most robust way to move teacher knowledge across
 a tokenizer boundary is to put it in the *data*, not the *loss*. It is also
@@ -141,7 +149,7 @@ per-token log-probabilities of the actual text, which generation endpoints
 return (`logprobs`). If we self-host K3 instead, one scoring pass can be
 cached and reused forever (caching was 44× cheaper than re-querying the
 teacher every step in our study). Treat it strictly as an optional add-on to
-(1), kept only if it beats the plain-CE control in an A/B.
+(1), kept only if it beats the plain-SFT control in an A/B.
 
 **3. Skip vocabulary-mapping KL and sorted-distribution (ULD) losses for
 this pair.** They were the worst performers, they need teacher-distribution
@@ -159,7 +167,7 @@ regressions are cheaply detectable. Cache teacher outputs/log-probs once and
 reuse them across every run.
 
 **On "speed or accuracy improvements":** we found **no accuracy win** from
-any cross-tokenizer distillation loss in this regime — plain CE tied or won
+any cross-tokenizer distillation loss in this regime — plain SFT tied or won
 every comparison — so the recommendation is about *avoiding* silent
 regressions and wasted spend. The large wins we can transfer are on **cost**:
 teacher-output caching (score once, reuse across all runs and sweeps) and
@@ -173,15 +181,15 @@ speed.
 Our proxy pair: Qwen3-4B-Base teacher (152k vocab) → SmolLM2-135M student
 (49k vocab), which disagree on vocabulary **and** pre-tokenization (e.g.
 digit splitting) — the same class of mismatch as K3 vs GLM. At identical,
-frozen data and training budget we compared: plain CE (control); CE + top-k
-vocabulary-mapped KL; CE + sorted-distribution matching (ULD); CE + two
+frozen data and training budget we compared: plain SFT (control); SFT + top-k
+vocabulary-mapped KL; SFT + sorted-distribution matching (ULD); SFT + two
 chunk-likelihood (ALM-family) losses. First a 13-run grid over loss weight
 and teacher-approximation depth, then the two best arms + control at 4× data
 with 3 seeds each.
 
 **Honest scope note:** we did *not* run sequence-level distillation itself
 (training on teacher-generated text). Its top ranking rests on the observed
-strength of the plain-CE control, its unique tokenizer-independence, and the
+strength of the plain-SFT control, its unique tokenizer-independence, and the
 literature — it should be the first A/B in the K3→GLM pilot, not assumed.
 """
 
@@ -197,7 +205,7 @@ At 4× data with 3 seeds each: {scaleup_stats()}.
     signs = """
 **What the signs point to:**
 
-- Every added loss converges to the CE control *from above* as its weight
+- Every added loss converges to the SFT control *from above* as its weight
   shrinks — the teacher-distribution signals carried no net usable
   information for this pair on this data.
 - Deeper teacher access (top-128 vs top-32 of the distribution) made
@@ -295,16 +303,25 @@ throughput vs the pilot on the shared consumer GPU. Details in the
         filters="Group == 'scaleup-4x'",
     )
 
-    report = wr.Report(
-        entity=entity,
-        project=project,
-        title="Distilling Kimi K3 → GLM 5.2: what a cheap ablation says about method choice (draft)",
-        description=(
-            "Recommendation-first summary: prioritize training on teacher "
-            "outputs with plain CE; ALM chunk-likelihood is the only loss "
-            "worth A/B-ing; skip vocabulary-mapping KL and ULD."
-        ),
+    title = "Distilling Kimi K3 → GLM 5.2: what a cheap ablation says about method choice (draft)"
+    description = (
+        "Recommendation-first summary: prioritize training on teacher "
+        "outputs with plain SFT; ALM chunk-likelihood is the only loss "
+        "worth A/B-ing; skip vocabulary-mapping KL and ULD."
     )
+    report = None
+    if RECO_URL:
+        try:
+            report = wr.Report.from_url(RECO_URL)
+            report.title = title
+            report.description = description
+            print("updating existing report in place")
+        except Exception as e:
+            print(f"could not load existing report ({e}); creating a new draft")
+    if report is None:
+        report = wr.Report(
+            entity=entity, project=project, title=title, description=description
+        )
     report.blocks = [
         wr.MarkdownBlock(text=recommendation.strip()),
         wr.MarkdownBlock(text=mapping.strip()),
@@ -345,7 +362,7 @@ throughput vs the pilot on the shared consumer GPU. Details in the
                     layout=wr.Layout(x=0, y=0, w=12, h=8),
                 ),
                 wr.LinePlot(
-                    title="CE component during training (grid)",
+                    title="SFT (cross-entropy) component during training (grid)",
                     x="tokens_seen",
                     y=["train/ce"],
                     layout=wr.Layout(x=12, y=0, w=12, h=8),

@@ -36,7 +36,14 @@ throughput.
 **ALM chunk losses** ([ctd/alm.py](../ctd/alm.py),
 [ctd/losses.py](../ctd/losses.py)): chunks are spans between consecutive
 common byte boundaries; each model's chunk logprob is the sum of its own
-token conditionals inside the span. The teacher side comes entirely from the
+token conditionals inside the span.
+
+![byte-boundary alignment and chunks](diagrams/alignment_chunks.svg)
+
+*Source: [diagrams/alignment_chunks.dot](diagrams/alignment_chunks.dot).
+Why chunk-level comparison is structurally different from token-level: both
+models assign a probability to the same span of bytes, so no mass ever has
+to leave either model's own event space.* The teacher side comes entirely from the
 cache's `obs_logprob` column (written by the pilot scorer *for exactly this
 purpose*) — the ALM arms need no new teacher pass at all.
 

@@ -1,0 +1,70 @@
+// Byte-boundary alignment and chunks: the load-bearing concept of the study.
+// The same 27-byte string under two tokenizers; a column = one byte, so cell
+// edges that line up vertically are shared byte boundaries. Chunks (middle
+// row) span consecutive shared boundaries: ALM compares the probability each
+// model assigns to the SAME chunk of text; token-level losses compare the
+// rows cell-by-cell, i.e. distributions over different event spaces.
+// Render: scripts/render_diagrams.sh
+digraph alignment_chunks {
+  rankdir=TB;
+  fontname="Helvetica";
+  node [fontname="Helvetica", fontsize=11, shape=plaintext];
+
+  rows [label=<
+    <TABLE BORDER="0" CELLBORDER="1" CELLSPACING="0" CELLPADDING="4">
+      <TR>
+        <TD BORDER="0" ALIGN="RIGHT"><B>student tokens&nbsp;&nbsp;</B></TD>
+        <TD COLSPAN="3" BGCOLOR="#e8eefc">The</TD>
+        <TD COLSPAN="6" BGCOLOR="#e8eefc">&middot;price</TD>
+        <TD COLSPAN="5" BGCOLOR="#e8eefc">&middot;rose</TD>
+        <TD COLSPAN="3" BGCOLOR="#e8eefc">&middot;14</TD>
+        <TD COLSPAN="1" BGCOLOR="#e8eefc">%</TD>
+        <TD COLSPAN="3" BGCOLOR="#e8eefc">&middot;in</TD>
+        <TD COLSPAN="5" BGCOLOR="#e8eefc">&middot;2025</TD>
+        <TD COLSPAN="1" BGCOLOR="#e8eefc">.</TD>
+      </TR>
+      <TR>
+        <TD BORDER="0" ALIGN="RIGHT"><I>aligned chunks&nbsp;&nbsp;</I></TD>
+        <TD COLSPAN="3" BGCOLOR="#eef7ee"> </TD>
+        <TD COLSPAN="6" BGCOLOR="#eef7ee"> </TD>
+        <TD COLSPAN="5" BGCOLOR="#eef7ee"> </TD>
+        <TD COLSPAN="3" BGCOLOR="#fdf3d7"><B>chunk</B></TD>
+        <TD COLSPAN="1" BGCOLOR="#eef7ee"> </TD>
+        <TD COLSPAN="3" BGCOLOR="#eef7ee"> </TD>
+        <TD COLSPAN="5" BGCOLOR="#fdf3d7"><B>chunk</B></TD>
+        <TD COLSPAN="1" BGCOLOR="#eef7ee"> </TD>
+      </TR>
+      <TR>
+        <TD BORDER="0" ALIGN="RIGHT"><B>teacher tokens&nbsp;&nbsp;</B></TD>
+        <TD COLSPAN="3" BGCOLOR="#fce8e8">The</TD>
+        <TD COLSPAN="6" BGCOLOR="#fce8e8">&middot;price</TD>
+        <TD COLSPAN="3" BGCOLOR="#fce8e8">&middot;ro</TD>
+        <TD COLSPAN="2" BGCOLOR="#fce8e8">se</TD>
+        <TD COLSPAN="1" BGCOLOR="#fce8e8">&middot;</TD>
+        <TD COLSPAN="1" BGCOLOR="#fce8e8">1</TD>
+        <TD COLSPAN="1" BGCOLOR="#fce8e8">4</TD>
+        <TD COLSPAN="1" BGCOLOR="#fce8e8">%</TD>
+        <TD COLSPAN="3" BGCOLOR="#fce8e8">&middot;in</TD>
+        <TD COLSPAN="1" BGCOLOR="#fce8e8">&middot;</TD>
+        <TD COLSPAN="1" BGCOLOR="#fce8e8">2</TD>
+        <TD COLSPAN="1" BGCOLOR="#fce8e8">0</TD>
+        <TD COLSPAN="1" BGCOLOR="#fce8e8">2</TD>
+        <TD COLSPAN="1" BGCOLOR="#fce8e8">5</TD>
+        <TD COLSPAN="1" BGCOLOR="#fce8e8">.</TD>
+      </TR>
+    </TABLE>
+  >];
+
+  note [label=<
+    <TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0">
+      <TR><TD ALIGN="LEFT">One column = one byte of "The price rose 14% in 2025." (&middot; = space). Cell edges that line up</TD></TR>
+      <TR><TD ALIGN="LEFT">across rows are <B>shared byte boundaries</B> (~95% of positions for our Qwen&rarr;SmolLM pair);</TD></TR>
+      <TR><TD ALIGN="LEFT">the teacher's digit splitting creates boundaries the student never has. Token-level losses</TD></TR>
+      <TR><TD ALIGN="LEFT">(top-k KL, ULD) compare the two token rows directly &mdash; distributions over <B>different event</B></TD></TR>
+      <TR><TD ALIGN="LEFT"><B>spaces</B>. Chunk-likelihood (ALM) instead compares the probability each model assigns to the</TD></TR>
+      <TR><TD ALIGN="LEFT">same highlighted <B>chunk</B> &mdash; e.g. p(&middot;14) vs p(&middot;)&times;p(1)&times;p(4) &mdash; identical events for both models.</TD></TR>
+    </TABLE>
+  >];
+
+  rows -> note [style=invis];
+}
