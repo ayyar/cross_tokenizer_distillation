@@ -127,5 +127,36 @@ on the full frozen held-out set (W&B group `ablation-grid`):
 Winner (alm_huber bs0.3) + alm_bkl bs0.3 + ce control at 4× fresh data
 (`train_big.jsonl.gz`: 80 MB, 16,635 docs, superset of the frozen slice,
 held-out unchanged; artifact `fineweb-edu-slice-big`), seeds {0,1,2} —
-the proposal's data-scale ablation. Question: does the CE−ALM gap close,
-cross, or widen with data? Results in W&B group `scaleup-4x`.
+the proposal's data-scale ablation. 11.16M student tokens per run.
+W&B group `scaleup-4x`.
+
+| arm | final held-out BPB, mean ± sd (3 seeds) ↓ | per-seed |
+|---|---|---|
+| ce | **0.84022 ± 0.00006** | 0.84015, 0.84025, 0.84026 |
+| alm_huber bs0.3 | 0.84154 ± 0.00005 | 0.84148, 0.84156, 0.84157 |
+| alm_bkl bs0.3 | 0.84181 ± 0.00023 | 0.84155, 0.84191, 0.84197 |
+
+**Answers:**
+
+1. **The CE−ALM gap does not close with data.** 4× fresh data moved CE by
+   only −0.0003 (0.84053 → 0.84022) and the alm_huber gap held at +0.0013
+   (pilot scale: +0.0010). If anything it widened slightly. With seed sd
+   ≤ 0.0002, this is far outside noise: on in-distribution data, for this
+   teacher–student pair, at these scales, cross-tokenizer KD does not beat
+   plain CE — the teacher signal's bias is persistent, not a small-data
+   artifact.
+2. **A4b (Huber) > A4-prelim (binary KL) survives scaling** (0.84154 vs
+   0.84181, now beyond seed noise), and huber is also the more stable
+   objective (sd 0.00005 vs 0.00023).
+3. Seed-level reproducibility of the whole pipeline is excellent
+   (ce sd 0.00006), so future arm comparisons at this scale can trust
+   differences down to ~0.0002 BPB.
+
+**What would change the sign.** The obvious next experiments, in order of
+expected information per GPU-hour: (i) an *out-of-distribution* student
+(the study's designed Qwen3-0.6B control arm, or simply a student NOT
+pretrained on FineWeb-Edu) where the teacher can actually contribute
+information CE cannot; (ii) faithful A4 with outcome debiasing + tokenkit
+cross-check, since debiasing exists precisely to remove chunk-endpoint bias;
+(iii) instruction/generation transfer rather than LM continuation, which is
+the regime the ALM paper targets.
