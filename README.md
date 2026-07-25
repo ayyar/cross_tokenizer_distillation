@@ -56,12 +56,27 @@ HF/W&B credentials are loaded (the scripts call `load_dotenv()` themselves).
 
 ## Status
 
-Vertical slice + §5 pilot complete. The pilot ran the teacher scoring pass
-(4.34M tokens, 8.5 min, 0.86 GB memmapped cache), the cache-error gates
-(headline: cache-only re-temperaturing measured unusable, TV≈0.64), and
-three arms (CE control, shared-string top-k+OTHER KL, online ULD). **Gate
-outcome: KD arms do not yet beat CE** (0.8405 vs 0.8476/0.8500 BPB) and
-online ULD is throughput-infeasible — scale-up is correctly blocked pending
-a β/k sweep and cached ULD. See [docs/04_pilot.md](docs/04_pilot.md) for
-gates and results, [docs/00_vertical_slice.md](docs/00_vertical_slice.md)
-for the slice.
+Study complete: vertical slice → §5 pilot → 22-run ablation grid → 4×-data
+scale-up (Qwen3-4B-Base teacher → SmolLM2-135M student, one RTX 4090, ~12 h
+end-to-end). Headline result: **no cross-tokenizer distillation loss beat
+plain CE in-distribution.** At matched moderate loss weight, held-out
+bits-per-byte was CE 0.8405 < ALM-Huber +0.0010 < ALM-binarized-KL +0.0012 <
+top-k vocabulary-mapped KL +0.0027 < ULD +0.0045; at 4× data with 3 seeds
+the CE–ALM gap persists (seed noise ±0.0002 BPB, ~20× smaller than the gap).
+Chunk-likelihood (ALM-family) losses degraded 3–4× less than token-level
+ones, and giving token-level losses *deeper* teacher access (top-128 vs
+top-32) made students worse — a structural tokenizer mismatch, not an
+approximation problem.
+
+Resulting recommendation for the motivating Kimi K3 → GLM 5.2 decision:
+make teacher-generated data trained with plain CE the backbone
+(sequence-level distillation), A/B only ALM chunk-likelihood as an optional
+add-on, and skip vocabulary-mapping KL and ULD.
+
+- [Recommendation report (W&B)](https://api.wandb.ai/links/ayyar/exhna0x8) —
+  decision summary, evidence table, limitations
+- [Ablations & scale-up technical draft (W&B)](https://wandb.ai/ayyar/cross-tokenizer-distillation/reports/Cross-Tokenizer-Distillation-%E2%80%94-Ablations-&-Scale-up-(draft)--VmlldzoxNzU3OTYxOA==)
+- [docs/04_pilot.md](docs/04_pilot.md) for the pilot gates,
+  [docs/00_vertical_slice.md](docs/00_vertical_slice.md) for the slice.
+  Ablation-phase code and `docs/05_ablations.md` are on the
+  `claude/4090-model-ablations-8f106d` branch, pending merge.
