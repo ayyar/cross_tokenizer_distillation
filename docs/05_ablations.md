@@ -1,5 +1,11 @@
 # Ablation phase: β/k sweep, cached ULD, first ALM arms
 
+> **Decision summary:** this phase's results are distilled into a
+> recommendation-first W&B report for the Kimi K3 → GLM 5.2 distillation
+> decision (`scripts/make_reco_report.py`): prioritize plain-CE training on
+> teacher outputs (SeqKD); ALM chunk-likelihood is the only loss worth
+> A/B-ing (and the only one API-compatible); skip vocab-mapping KL and ULD.
+
 The pilot ended with Gate 4 failed: both KD arms lost to plain CE at
 equal-weight β, blocking any scale-up until understood. This phase implements
 the three follow-ups the pilot mandated, plus the first arms of the paper the
