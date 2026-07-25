@@ -11,6 +11,81 @@ import torch
 import torch.nn.functional as F
 
 EPS = 1e-8
+LOG_ONE_MINUS_CLAMP = 1e-6  # keeps log(1 - p) finite for near-certain chunks
+
+
+def alm_binary_kl(
+    s_chunk_logprob: torch.Tensor, t_chunk_logprob: torch.Tensor
+) -> torch.Tensor:
+    """Binarized chunk-likelihood KL (A4-preliminary, ALM without debiasing).
+
+    Per aligned chunk, KL between the teacher's and student's Bernoulli
+    {p(chunk), 1 - p(chunk)}:
+
+        p_T log(p_T/p_S) + (1 - p_T) log((1-p_T)/(1-p_S))
+
+    computed from chunk log-probabilities (sums of token conditionals inside
+    the chunk). This is the ALM paper's binarized divergence WITHOUT the
+    outcome-debiasing term (which needs endpoint boundary-start mass the
+    current cache does not store) — run notes must label it A4-prelim.
+
+    s_chunk_logprob: [C] with grad; t_chunk_logprob: [C] no grad. Returns [C].
+    """
+    t_lp = t_chunk_logprob.float().clamp(max=-LOG_ONE_MINUS_CLAMP)
+    s_lp = s_chunk_logprob.float().clamp(max=-LOG_ONE_MINUS_CLAMP)
+    p_t = t_lp.exp()
+    log1m_t = torch.log1p(-p_t)
+    log1m_s = torch.log1p(-s_lp.exp())
+    return p_t * (t_lp - s_lp) + (1.0 - p_t) * (log1m_t - log1m_s)
+
+
+def alm_log_huber(
+    s_chunk_logprob: torch.Tensor,
+    t_chunk_logprob: torch.Tensor,
+    delta: float = 1.0,
+) -> torch.Tensor:
+    """A4b surrogate: Huber on (student - teacher) chunk log-probabilities.
+
+    Not ALM (drops the complement probability; reweights rare vs common
+    chunks) — kept as the explicitly named ablation the proposal specifies.
+    Returns per-chunk loss [C].
+    """
+    return F.huber_loss(
+        s_chunk_logprob.float(),
+        t_chunk_logprob.float(),
+        reduction="none",
+        delta=delta,
+    )
+
+
+def uld_wasserstein_cached(
+    student_logits: torch.Tensor,
+    head_probs: torch.Tensor,
+    tail_counts: torch.Tensor,
+) -> torch.Tensor:
+    """ULD W1 against the sorted-cache teacher (head + histogram tail).
+
+    Same objective as uld_wasserstein, but the teacher's sorted probability
+    vector is reconstructed from the validated cache (ctd.uldcache): exact
+    descending top-K head plus histogram-reconstructed tail. Ranks past the
+    student vocabulary contribute |0 - t_rank| = teacher mass beyond rank Vs,
+    a constant with no student gradient — added in closed form instead of
+    materializing 150k columns.
+
+    student_logits: [N, Vs] raw logits (grad). head_probs: [N, K] descending.
+    tail_counts: [N, N_BINS] int. Returns per-position W1, [N].
+    """
+    from .uldcache import reconstruct_sorted_tail
+
+    s = F.softmax(student_logits.float(), dim=-1)
+    s_sorted = torch.sort(s, dim=-1, descending=True).values
+    vs = s_sorted.shape[-1]
+    k = head_probs.shape[-1]
+    t_head = head_probs.float()
+    t_tail = reconstruct_sorted_tail(tail_counts, vs - k)
+    t_vec = torch.cat([t_head, t_tail], dim=-1)  # [N, Vs]
+    beyond_vs = (1.0 - t_vec.sum(dim=-1)).clamp_min(0.0)  # constant, no grad
+    return (s_sorted - t_vec).abs().sum(dim=-1) + beyond_vs
 
 
 def uld_wasserstein(

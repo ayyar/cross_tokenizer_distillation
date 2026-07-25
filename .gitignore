@@ -18,9 +18,11 @@ venv/
 
 # Data & model artifacts (large, regeneratable)
 data/
+/data
 logits/
 checkpoints/
 outputs/
+/outputs
 wandb/
 *.pt
 *.bin

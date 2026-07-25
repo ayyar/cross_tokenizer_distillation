@@ -15,11 +15,17 @@ tokens of context for every stored row (except early rows of each document,
 which have full available context). Arrays are written straight into
 preallocated memmaps — no per-token Python objects.
 
-Usage: uv run scripts/score_teacher.py
+The optional --tail-hist flag additionally writes tail_counts.npy — per-row
+32-bin log-histogram counts of the probability tail beyond top-k — the sorted
+cache the ULD error gate validated (ctd.uldcache; W1 reconstruction error
+0.0089 at k=128).
+
+Usage: uv run scripts/score_teacher.py [--k 128 --tail-hist --out-dir ...]
 """
 
 from __future__ import annotations
 
+import argparse
 import gzip
 import json
 import time
@@ -32,22 +38,28 @@ from dotenv import load_dotenv
 
 from ctd.runtime import ensure_torch_ops_runnable
 from ctd.tokenspans import token_byte_spans
+from ctd.uldcache import N_BINS, tail_bin_counts
 
 TEACHER = "Qwen/Qwen3-4B-Base"
-K = 32
 MAX_LENGTH = 2048
 STRIDE = 1024
-CACHE_DIR = Path("data/teacher_cache/qwen3-4b-base")
 
 
-def load_train() -> list[str]:
-    with gzip.open("data/train.jsonl.gz", "rt", encoding="utf-8") as f:
+def load_docs(path: str) -> list[str]:
+    with gzip.open(path, "rt", encoding="utf-8") as f:
         return [json.loads(line)["text"] for line in f]
 
 
 @torch.no_grad()
 def score_doc_into(
-    model, ids: list[int], topk_ids, topk_probs, obs_logprob, device="cuda"
+    model,
+    ids: list[int],
+    k: int,
+    topk_ids,
+    topk_probs,
+    obs_logprob,
+    tail_counts=None,
+    device="cuda",
 ) -> None:
     """Fill cache rows [0..T) for one document (arrays are per-doc views)."""
     t = len(ids)
@@ -59,10 +71,14 @@ def score_doc_into(
         window = torch.tensor(ids[ctx_start:end], dtype=torch.long, device=device)
         logits = model(window.unsqueeze(0)).logits.squeeze(0).float()
         probs = F.softmax(logits, dim=-1)
-        pk = probs.topk(K, dim=-1)
+        pk = probs.topk(k, dim=-1)
         lo = filled - ctx_start  # first local row not yet stored
         topk_ids[filled:end] = pk.indices[lo:].cpu().numpy().astype(np.int32)
         topk_probs[filled:end] = pk.values[lo:].cpu().numpy().astype(np.float16)
+        if tail_counts is not None:
+            tail_counts[filled:end] = (
+                tail_bin_counts(probs[lo:], pk.values[lo:]).cpu().numpy()
+            )
         # row filled-1's next token is window[lo]; its probs live in `pending`
         if pending is not None:
             obs_logprob[filled - 1] = float(pending[ids[filled]].log())
@@ -80,11 +96,20 @@ def score_doc_into(
 
 
 def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--k", type=int, default=32)
+    p.add_argument("--tail-hist", action="store_true", help="write ULD tail histogram")
+    p.add_argument("--train-file", default="data/train.jsonl.gz")
+    p.add_argument("--out-dir", default="data/teacher_cache/qwen3-4b-base")
+    args = p.parse_args()
+    K = args.k
+    CACHE_DIR = Path(args.out_dir)
+
     load_dotenv()
     ensure_torch_ops_runnable()
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    docs = load_train()
+    docs = load_docs(args.train_file)
     tok = AutoTokenizer.from_pretrained(TEACHER)
 
     print("tokenizing + spans (pass 1: sizes)...")
@@ -113,6 +138,14 @@ def main() -> None:
     span_ends = np.lib.format.open_memmap(
         CACHE_DIR / "span_ends.npy", mode="w+", dtype=np.int32, shape=(n_total,)
     )
+    tail_counts = None
+    if args.tail_hist:
+        tail_counts = np.lib.format.open_memmap(
+            CACHE_DIR / "tail_counts.npy",
+            mode="w+",
+            dtype=np.int32,
+            shape=(n_total, N_BINS),
+        )
 
     model = (
         AutoModelForCausalLM.from_pretrained(TEACHER, dtype=torch.bfloat16).cuda().eval()
@@ -121,7 +154,15 @@ def main() -> None:
     for i, ids in enumerate(all_ids):
         a, b = offsets[i], offsets[i + 1]
         span_ends[a:b] = all_ends[i]
-        score_doc_into(model, ids, topk_ids[a:b], topk_probs[a:b], obs_logprob[a:b])
+        score_doc_into(
+            model,
+            ids,
+            K,
+            topk_ids[a:b],
+            topk_probs[a:b],
+            obs_logprob[a:b],
+            None if tail_counts is None else tail_counts[a:b],
+        )
         if (i + 1) % 200 == 0:
             done = int(offsets[i + 1])
             rate = done / (time.time() - t0)
@@ -138,13 +179,21 @@ def main() -> None:
         "doc_offsets": offsets.tolist(),
         "wall_seconds": round(wall, 1),
         "tokens_per_second": round(n_total / wall, 1),
+        "tail_hist": bool(args.tail_hist),
+        "tail_hist_bins": N_BINS if args.tail_hist else 0,
         "bytes_per_token_cache": int(
-            topk_ids.itemsize * K + topk_probs.itemsize * K + 2 + 4
+            topk_ids.itemsize * K
+            + topk_probs.itemsize * K
+            + 2
+            + 4
+            + (4 * N_BINS if args.tail_hist else 0)
         ),
     }
     (CACHE_DIR / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     for arr in (topk_ids, topk_probs, obs_logprob, span_ends):
         arr.flush()
+    if tail_counts is not None:
+        tail_counts.flush()
     print(
         f"cache complete: {n_total / 1e6:.2f}M tokens in {wall / 60:.1f} min "
         f"({n_total / wall:.0f} tok/s), "
