@@ -2,6 +2,7 @@
 name = "cross-tokenizer-distillation"
 version = "0.1.0"
 description = "Small-scale ablation study of cross-tokenizer logit distillation methods (ULD, aligned-span KL, ALM) against vanilla KD, per cross_tokenizer_distillation_proposal.md"
+license = "0BSD"
 requires-python = ">=3.12"
 dependencies = [
     "accelerate>=1.14.0",
