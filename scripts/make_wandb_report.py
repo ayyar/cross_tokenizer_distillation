@@ -78,6 +78,63 @@ def pilot_summary_md() -> str:
     return "\n".join(rows)
 
 
+def ablation_summary_md() -> str:
+    paths = sorted(Path("outputs").glob("abl-*.json"))
+    if not paths:
+        return "_Ablation runs not yet completed._"
+    rows = [
+        "| arm | β-scale | k | seed | epochs | final held-out BPB ↓ | β (effective) | tokens/s |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    results = [json.loads(p.read_text()) for p in paths]
+    results.sort(key=lambda r: r["heldout_bpb_final"])
+    for r in results:
+        rows.append(
+            f"| {r['arm']} | {r['beta_scale']:g} | {r['k'] if r['k'] else '—'} "
+            f"| {r['seed']} | {r.get('epochs', 1)} | {r['heldout_bpb_final']:.4f} "
+            f"| {r['beta']:.3f} | {r['tokens_per_sec']:.0f} |"
+        )
+    return "\n".join(rows)
+
+
+def ablation_notes_md() -> str:
+    paths = sorted(Path("outputs").glob("abl-*.json"))
+    out = []
+    for p in paths:
+        r = json.loads(p.read_text())
+        out.append(f"- **{p.stem}** — {r.get('note', '')}")
+    return "\n".join(out) if out else ""
+
+
+def scaleup_summary_md() -> str:
+    paths = sorted(Path("outputs").glob("scale-*.json"))
+    if not paths:
+        return "_Scale-up runs not yet completed._"
+    by_arm: dict[str, list[dict]] = {}
+    for p in paths:
+        r = json.loads(p.read_text())
+        key = r["arm"] + (f" bs{r['beta_scale']:g}" if r["arm"] != "ce" else "")
+        by_arm.setdefault(key, []).append(r)
+    rows = [
+        "| arm | seeds | final held-out BPB (mean ± sd) ↓ | per-seed |",
+        "|---|---|---|---|",
+    ]
+    import statistics
+
+    ordered = sorted(
+        by_arm.items(),
+        key=lambda kv: statistics.mean(r["heldout_bpb_final"] for r in kv[1]),
+    )
+    for key, rs in ordered:
+        vals = [r["heldout_bpb_final"] for r in rs]
+        sd = statistics.stdev(vals) if len(vals) > 1 else 0.0
+        per = ", ".join(f"{v:.5f}" for v in sorted(vals))
+        rows.append(
+            f"| {key} | {len(vals)} | {statistics.mean(vals):.5f} ± {sd:.5f} | {per} |"
+        )
+    return "\n".join(rows)
+
+
 def main() -> None:
     load_dotenv()
     from ctd.runtime import sanitize_env
@@ -94,36 +151,48 @@ def main() -> None:
     report = wr.Report(
         entity=entity,
         project=project,
-        title="Cross-Tokenizer Distillation — Vertical Slice (draft)",
+        title="Cross-Tokenizer Distillation — Ablations & Scale-up (draft)",
         description=(
-            "End-to-end plumbing check before any distillation arm: frozen data, "
-            "tested BPB scoring, pretrained baselines, A0 CE training."
+            "β/k sweep, cached ULD, and the first ALM arms (arXiv:2503.20083) "
+            "on a single 4090, plus the 4x-data multi-seed scale-up."
         ),
     )
 
     intro = f"""
-**Status: draft — vertical slice only.** No distillation arm has run yet.
-
-This report verifies the full experimental loop of the
-cross-tokenizer distillation study (proposal v2): frozen byte-budgeted data →
-pytest-guarded scoring library → pretrained BPB baselines → A0 CE training →
-this report. Primary metric is **bits-per-byte (BPB)** on a document-disjoint
-held-out set (pre-registered; comparable across tokenizers, unlike perplexity).
+**Status: draft — ablation grid + scale-up.** Sections below run
+chronologically: pretrained baselines → A0 CE → pilot (gates) → the 13-run
+ablation grid → 4×-data scale-up (3 seeds). Primary metric is
+**bits-per-byte (BPB)** on a document-disjoint held-out set (pre-registered;
+comparable across tokenizers, unlike perplexity). Every run's W&B notes carry
+its hypothesis; tags (`arm:`, `beta-scale:`, `k:`, `seed:`) make the grid
+filterable.
 
 **Frozen data** (`fineweb-edu-slice` artifact): FineWeb-Edu sample-10BT;
 train {manifest["train"]["n_docs"]} docs / {manifest["train"]["n_bytes"]:,} bytes;
 held-out {manifest["heldout"]["n_docs"]} docs / {manifest["heldout"]["n_bytes"]:,} bytes;
-document-level split, seed {manifest["split_seed"]}; sha256-pinned.
+document-level split, seed {manifest["split_seed"]}; sha256-pinned. Scale-up
+adds `fineweb-edu-slice-big` (80 MB train superset; held-out unchanged).
 """
 
     interpretation = """
-**Reading the baselines.** The teacher–student BPB gaps are the denominators for the
-study's gap-normalized comparisons. Tokens/byte is measured tokenizer fertility on this
-corpus (calibrates teacher-cache sizing). The A0 fine-tune moves BPB only marginally by
-design — SmolLM2 was pretrained on FineWeb-Edu; the slice validates plumbing, not headroom.
+**Grid reading.** The ce control (0.84053) is the bar: no KD arm beats it at
+pilot scale on in-distribution data (student pretrained on this corpus; CE
+headroom ≈ 0.0015 BPB). The β sweep is monotone dilution — never a crossing —
+so the pilot's Gate-4 failure was not merely over-weighting. k=128 is *worse*
+than k=32, refuting the truncation hypothesis: the regression is genuine
+teacher–student distribution mismatch. The ALM family (chunk-likelihood
+matching, teacher mass never leaves its own event space) is the most benign
+signal at matched weight — alm_huber +0.0021 vs uld +0.0093 — consistent with
+the ALM paper's motivation. A4b (Huber) currently beats A4-prelim (binary KL),
+but our binary KL lacks the paper's outcome debiasing; that comparison is not
+final.
 
-**Next milestone** (proposal §5): 5M-token pilot with per-arm throughput and
-cache-approximation-error gates, then the arm grid.
+**Scale-up question.** Does the CE−ALM gap close, cross, or widen with 4×
+fresh data? Three seeds per arm give the error bar the pilot lacked.
+
+**Not yet run:** faithful A4 (needs endpoint boundary-start mass in the
+cache + tokenkit cross-check), SeqKD (A1), same-tokenizer controls (A5q/A5s),
+360M student.
 """
 
     eval_runset = wr.Runset(
@@ -188,6 +257,80 @@ cache-approximation-error gates, then the arm grid.
                     title="Held-out BPB (subsample)", x="tokens_seen", y=["eval/bpb_subsample"]
                 ),
                 wr.LinePlot(title="Throughput (tokens/s)", x="tokens_seen", y=["train/tokens_per_sec"]),
+            ],
+        ),
+        wr.H1(text="Ablation grid (β / k / arm sweep, pilot scale)"),
+        wr.MarkdownBlock(
+            text=(
+                "Pilot Gate 4 failed (both KD arms lost to plain CE at "
+                "equal-weight β). This grid tests the three designed follow-ups: "
+                "β-scale sweep on sskl, k=32 vs 128 truncation, the sorted-cache "
+                "ULD replacement for the infeasible online path, and the first "
+                "ALM arms (A4-prelim binarized chunk KL, A4b log-Huber) from "
+                "arXiv:2503.20083. All runs: pilot-identical loader, 2.80M "
+                "student tokens, seed 0. Sorted by final held-out BPB "
+                "(CE control is the bar to beat)."
+            )
+        ),
+        wr.MarkdownBlock(text=ablation_summary_md()),
+        wr.PanelGrid(
+            runsets=[
+                wr.Runset(
+                    entity=entity,
+                    project=project,
+                    name="Ablation grid",
+                    filters="JobType == 'ablation'",
+                )
+            ],
+            panels=[
+                wr.LinePlot(
+                    title="Held-out BPB (subsample)",
+                    x="tokens_seen",
+                    y=["eval/bpb_subsample"],
+                ),
+                wr.LinePlot(title="CE component", x="tokens_seen", y=["train/ce"]),
+                wr.LinePlot(
+                    title="KD component (per-method units!)",
+                    x="tokens_seen",
+                    y=["train/kd"],
+                ),
+                wr.LinePlot(
+                    title="Throughput (tokens/s)",
+                    x="tokens_seen",
+                    y=["train/tokens_per_sec"],
+                ),
+            ],
+        ),
+        wr.H2(text="Run hypotheses"),
+        wr.MarkdownBlock(text=ablation_notes_md() or "_pending_"),
+        wr.H1(text="Scale-up: 4x data, 3 seeds (alm_huber / alm_bkl vs ce)"),
+        wr.MarkdownBlock(text=scaleup_summary_md()),
+        wr.PanelGrid(
+            runsets=[
+                wr.Runset(
+                    entity=entity,
+                    project=project,
+                    name="Scale-up",
+                    filters="Group == 'scaleup-4x'",
+                )
+            ],
+            panels=[
+                wr.LinePlot(
+                    title="Held-out BPB (subsample)",
+                    x="tokens_seen",
+                    y=["eval/bpb_subsample"],
+                ),
+                wr.LinePlot(title="CE component", x="tokens_seen", y=["train/ce"]),
+                wr.LinePlot(
+                    title="KD component (per-method units!)",
+                    x="tokens_seen",
+                    y=["train/kd"],
+                ),
+                wr.BarPlot(
+                    title="Final held-out BPB",
+                    metrics=["heldout/bpb"],
+                    orientation="h",
+                ),
             ],
         ),
         wr.H1(text="Interpretation & next steps"),
